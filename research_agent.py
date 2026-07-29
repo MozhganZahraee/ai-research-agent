@@ -56,6 +56,27 @@ def count_web_searches(response) -> int:
     return getattr(server_tool_use, "web_search_requests", 0) or 0
 
 
+def extract_resources(response) -> list[dict]:
+    """Collect unique source links from web search citations."""
+    seen_urls = set()
+    sources = []
+
+    for block in response.content:
+        if block.type != "text" or not block.citations:
+            continue
+
+        for citation in block.citations:
+            url = getattr(citation, "url", None)
+            title = getattr(citation, "title", None)
+            if not url or url in seen_urls:
+                continue
+
+            seen_urls.add(url)
+            sources.append({"url": url, "title": title or url})
+
+    return sources
+
+
 def get_claude_response(messages: list[dict]):
     """
     Send messages to Claude with web search enabled.
@@ -107,6 +128,7 @@ while True:
     response = get_claude_response(conversation_history)
 
     search_count = count_web_searches(response)
+    resources = extract_resources(response)
     if search_count:
         print(f"Searched the web ({search_count} search{'es' if search_count != 1 else ''}).")
 
@@ -116,3 +138,8 @@ while True:
     conversation_history.append({"role": "assistant", "content": response.content})
 
     print(f"\nClaude: {assistant_message}\n")
+    if resources:
+        print("Sources:")
+        for resource in resources:
+            print(f"- {resource['title']}: {resource['url']}")
+        print()
