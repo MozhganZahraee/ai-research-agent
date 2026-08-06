@@ -1,5 +1,5 @@
 import os
-
+import streamlit as st
 from anthropic import Anthropic
 from dotenv import load_dotenv
 
@@ -39,9 +39,12 @@ directly without searching.
 
 When you use web search results, cite your sources clearly."""
 
-# Store the full conversation so Claude can see earlier turns.
-conversation_history: list[dict] = []
+st.set_page_config(page_title="AI Research Agent" , page_icon= "🔍")
+st.title("🔍 AI Research Agent")
+st.caption("Ask me anything :), I'll search the web for latest information")
 
+if "conversation_history" not in st.session_state:
+    st.session_state.conversation_history = []
 
 def extract_assistant_text(response) -> str:
     """Return the assistant's visible reply, skipping thinking blocks."""
@@ -104,42 +107,43 @@ def get_claude_response(messages: list[dict]):
 
     return response
 
+# Display all previous messages in the conversation
+for message in st.session_state.conversation_history:
+    if message["role"] == "user":
+        with st.chat_message("user"):
+            st.write(message["content"])
+    elif message["role"] == "assistant":
+        with st.chat_message("assistant"):
+            text = "".join(
+                block.text for block in message["content"] if block.type == "text"
+            )
+            st.write(text)
 
-print("Research Agent chat started.")
-print("I can search the web for up-to-date answers. Type 'quit' to exit.\n")
+# Input box at the bottom of the page
+user_message = st.chat_input("Ask me anything...")
 
-# Main chat loop: read user input, call Claude, print the reply, repeat.
-while True:
-    user_message = input("You: ").strip()
+if user_message:
+    st.session_state.conversation_history.append(
+        {"role": "user", "content": user_message}
+    )
 
-    # Exit when the user types 'quit' (case-insensitive).
-    if user_message.lower() == "quit":
-        print("Goodbye!")
-        break
+    with st.chat_message("user"):
+        st.write(user_message)
 
-    # Skip empty messages instead of sending them to the API.
-    if not user_message:
-        continue
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            response = get_claude_response(st.session_state.conversation_history)
 
-    # Add the latest user message to the shared conversation history.
-    conversation_history.append({"role": "user", "content": user_message})
+        assistant_message = extract_assistant_text(response)
+        sources = extract_resources(response)
 
-    print("Thinking...")
-    response = get_claude_response(conversation_history)
+        st.write(assistant_message)
 
-    search_count = count_web_searches(response)
-    resources = extract_resources(response)
-    if search_count:
-        print(f"Searched the web ({search_count} search{'es' if search_count != 1 else ''}).")
+        if sources:
+            st.markdown("**Sources:**")
+            for source in sources:
+                st.markdown(f"- [{source['title']}]({source['url']})")
 
-    assistant_message = extract_assistant_text(response)
-
-    # Save the full assistant turn so later messages keep search context.
-    conversation_history.append({"role": "assistant", "content": response.content})
-
-    print(f"\nClaude: {assistant_message}\n")
-    if resources:
-        print("Sources:")
-        for resource in resources:
-            print(f"- {resource['title']}: {resource['url']}")
-        print()
+    st.session_state.conversation_history.append(
+        {"role": "assistant", "content": response.content}
+    )
